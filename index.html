@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pesmomat — pogodi domaću pesmu</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='88'%3E🎧%3C/text%3E%3C/svg%3E" />
+<meta name="description" content="Pesmomat — pogodi domaću pesmu iz što kraćeg odsečka." />
+<meta property="og:title" content="Pesmomat" />
+<meta property="og:description" content="Pogodi pesmu iz što kraćeg odsečka." />
+<meta property="og:type" content="website" />
+<style>
+  :root{
+    --bg:#0c0e12;
+    --panel:#14171d;
+    --row:#2b313b;         /* used guess row */
+    --row-empty:#171a20;   /* upcoming guess row */
+    --line:#242832;
+    --muted:#8a909c;
+    --white:#f4f5f7;
+    --green:#41b15f;
+    --green-hi:#4cc46e;
+    --gold:#e0a339;
+    --red:#c6363c;
+    --blue:#2f5bbf;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg);
+    color:var(--white);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    min-height:100vh;
+  }
+  /* subtle Serbian tricolor hairline */
+  .tricolor{position:fixed;top:0;left:0;right:0;height:3px;display:flex;z-index:50}
+  .tricolor i{flex:1}
+  .tricolor .r{background:var(--red)} .tricolor .b{background:var(--blue)} .tricolor .w{background:#e9e4d6}
+
+  .wrap{max-width:660px;margin:0 auto;padding:26px 18px 40px;min-height:100vh;display:flex;flex-direction:column}
+
+  .wordmark{
+    text-align:center;font-weight:900;letter-spacing:-.035em;line-height:.92;
+    font-size:clamp(46px,11vw,84px);margin:6px 0 2px;
+  }
+  .tagline{text-align:center;color:var(--muted);font-size:14px;margin-bottom:22px}
+
+  /* genre tabs */
+  .tabs{display:flex;background:#1b1f26;border:1px solid var(--line);border-radius:14px;padding:5px;gap:4px;margin:0 auto 26px;max-width:520px}
+  .tab{flex:1;text-align:center;padding:12px 8px;border-radius:10px;color:var(--muted);font-weight:700;font-size:15px;cursor:pointer;border:1px solid transparent;user-select:none;transition:background .15s,color .15s}
+  .tab:hover{color:#c9cdd6}
+  .tab.active{background:#0e1116;color:var(--white);border-color:#333844}
+
+  /* guess rows */
+  .rows{display:flex;flex-direction:column;gap:13px;margin-bottom:8px}
+  .grow{
+    height:60px;border-radius:11px;display:flex;align-items:center;justify-content:center;
+    font-size:19px;font-weight:600;text-align:center;padding:0 14px;
+  }
+  .grow.used{color:var(--white)}
+  .grow.used.skip{background:#2b313b;color:#cfd3db}
+  .grow.used.wrong{background:#bd4038;color:#fff}        /* wrong artist & song  — 5.3:1 */
+  .grow.used.artist{background:#d3ba45;color:#241d00}    /* right artist, wrong song — 8.7:1 */
+  .grow.used.correct{background:#4e9d3f;color:#fff}      /* got it — 3.6:1 (large text) */
+  .grow.empty{background:var(--row-empty);border:1px solid var(--line)}
+  .grow.active{border:1px solid #3a4150;background:var(--row-empty)}
+
+  /* timeline */
+  .timeline{margin:22px 0 4px;position:relative}
+  .tl-label{position:absolute;top:-30px;transform:translateX(-50%);white-space:nowrap;font-weight:800;font-size:16px;transition:left .3s}
+  .tl-label .tri{display:block;margin:2px auto 0;width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:7px solid var(--white)}
+  .segs{display:flex;gap:3px;height:26px}
+  .seg{background:#20242c;border-radius:3px}
+  .seg.on{background:#414956}
+  .tl-scale{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-top:5px}
+
+  /* play button */
+  .play-area{display:flex;flex-direction:column;align-items:center;margin:26px 0 6px}
+  .play{
+    width:84px;height:84px;border-radius:50%;background:var(--green);border:none;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;transition:transform .05s,background .15s;
+    box-shadow:0 10px 26px rgba(65,177,95,.28);
+  }
+  .play:hover{background:var(--green-hi)}
+  .play:active{transform:scale(.96)}
+  .play svg{margin-left:4px}
+  .play.playing{animation:pulse 1.1s ease-in-out infinite}
+  .play.loading{background:#2a2f38;cursor:default;box-shadow:none}
+  .spinner{width:30px;height:30px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:#fff;animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes pulse{0%,100%{box-shadow:0 10px 26px rgba(65,177,95,.28)}50%{box-shadow:0 10px 34px rgba(65,177,95,.55)}}
+  .audio-note{color:var(--muted);font-size:12px;margin-top:12px;min-height:16px;text-align:center}
+
+  /* search + skip */
+  .searchbar{display:flex;gap:12px;margin-top:auto;position:relative}
+  .search-field{flex:1;position:relative}
+  .search-field svg{position:absolute;left:16px;top:50%;transform:translateY(-50%);color:var(--muted)}
+  .search-field input{
+    width:100%;height:58px;background:#171a20;border:1px solid var(--line);border-radius:13px;
+    color:var(--white);font-size:17px;padding:0 16px 0 48px;font-family:inherit;outline:none;
+  }
+  .search-field input:focus{border-color:#3a4150}
+  .search-field input::placeholder{color:var(--muted)}
+  .skip-btn{
+    min-width:112px;height:58px;background:var(--white);color:#12151a;border:none;border-radius:13px;
+    font-size:17px;font-weight:800;cursor:pointer;font-family:inherit;padding:0 20px;
+  }
+  .skip-btn:hover{filter:brightness(.94)}
+
+  /* suggestions (open upward) */
+  .suggests{position:absolute;left:0;right:124px;bottom:66px;background:#1b1f26;border:1px solid var(--line);border-radius:13px;overflow:hidden;box-shadow:0 -16px 40px rgba(0,0,0,.5);z-index:20}
+  .sug{display:flex;align-items:center;gap:10px;padding:13px 16px;cursor:pointer;border-bottom:1px solid var(--line);font-size:15px}
+  .sug:last-child{border-bottom:none}
+  .sug:hover{background:#222732}
+  .sug b{font-weight:700}.sug span{color:var(--muted)}
+  .sug svg{color:var(--muted);flex-shrink:0}
+
+  /* generic buttons / inputs for welcome + results */
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:24px}
+  .btn{background:var(--green);color:#fff;border:none;border-radius:12px;padding:14px 18px;font-size:15px;font-weight:800;cursor:pointer;font-family:inherit}
+  .btn:hover{background:var(--green-hi)}
+  .btn.red{background:var(--red)} .btn.red:hover{filter:brightness(1.08)}
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--white)}
+  .btn.ghost:hover{background:#1b1f26}
+  .name-input{width:100%;height:52px;background:#171a20;border:1px solid var(--line);border-radius:12px;color:var(--white);font-size:16px;padding:0 14px;font-family:inherit;outline:none}
+  .name-input:focus{border-color:#3a4150}
+  .rules{background:#171a20;border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .rules ol{margin:6px 0 0;padding-left:20px;line-height:1.8;font-size:14.5px}
+  .center{text-align:center}
+  .board{background:#171a20;border:1px solid var(--line);border-radius:14px;padding:8px;margin-top:16px}
+  .brow{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px}
+  .brow .rank{width:26px;text-align:center;font-weight:800;color:var(--muted)}
+  .brow .who{flex:1;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .brow .pts{font-weight:800;color:var(--gold)}
+  .brow.me{background:rgba(224,163,57,.12);border:1px solid var(--gold)}
+  .muted{color:var(--muted)}
+  .big-score{font-size:44px;font-weight:900;color:var(--gold);margin:6px 0}
+  .result-icon{width:70px;height:70px;border-radius:50%;margin:0 auto 12px;display:flex;align-items:center;justify-content:center}
+  .fade{animation:fade .3s ease both}
+  @keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  @keyframes popIn{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+
+  /* colour legend (how to play) */
+  .legend{margin-top:14px;display:flex;flex-direction:column;gap:10px}
+  .legend .lg{display:flex;align-items:center;gap:12px;font-size:14px}
+  .legend .sw{width:26px;height:26px;border-radius:7px;flex-shrink:0}
+  .sw.correct{background:#4e9d3f} .sw.artist{background:#d3ba45} .sw.wrong{background:#bd4038} .sw.skip{background:#2b313b}
+
+  /* result panel */
+  .result-card{max-width:520px;margin:0 auto;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden;animation:popIn .28s cubic-bezier(.2,.8,.2,1) both}
+  .result-head{padding:16px;text-align:center;font-size:24px;font-weight:900;letter-spacing:-.01em}
+  .result-head.win{background:#4e9d3f;color:#fff}
+  .result-head.lose{background:#bd4038;color:#fff}
+  .result-body{padding:22px 22px 20px}
+  .was-label{color:var(--muted);font-size:12px;letter-spacing:1.5px;text-transform:uppercase;text-align:center}
+  .was-song{font-size:20px;font-weight:800;text-align:center;margin-top:6px;line-height:1.25}
+  .was-artist{color:var(--muted);text-align:center;margin-top:2px}
+  .statbox{display:flex;background:#171a20;border:1px solid var(--line);border-radius:14px;margin-top:18px;overflow:hidden}
+  .statbox .cell{flex:1;padding:14px 10px;text-align:center}
+  .statbox .cell + .cell{border-left:1px solid var(--line)}
+  .statbox .k{color:var(--muted);font-size:13px}
+  .statbox .v{font-size:30px;font-weight:900;margin-top:2px}
+  .dist{background:#171a20;border:1px solid var(--line);border-radius:14px;margin-top:14px;padding:16px}
+  .dist-title{font-weight:800;font-size:14px;margin-bottom:12px;display:flex;justify-content:space-between;color:var(--cream)}
+  .dist-title span{color:var(--muted);font-weight:600}
+  .drow{display:flex;align-items:center;gap:10px;margin:6px 0}
+  .drow .dl{width:16px;text-align:center;color:var(--muted);font-weight:800;font-size:13px}
+  .drow .track{flex:1;height:20px;display:flex;align-items:center}
+  .drow .bar{height:20px;min-width:26px;border-radius:5px;background:#333a47;display:flex;align-items:center;justify-content:flex-end;padding-right:8px;color:var(--cream);font-weight:700;font-size:12px;transition:width .5s cubic-bezier(.2,.8,.2,1)}
+  .drow.hit .bar{background:#4e9d3f;color:#fff}
+  .drow.miss.hit .bar{background:#bd4038}
+
+  /* result mini player (plays the full 30s preview of the revealed song) */
+  .mini{display:flex;align-items:center;gap:12px;background:#f3f3f4;border-radius:999px;padding:7px 16px 7px 7px;margin-top:16px}
+  .mini-btn{width:42px;height:42px;border-radius:50%;border:none;background:var(--green);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+  .mini-btn:hover{background:var(--green-hi)}
+  .mini-bar{flex:1;height:7px;background:#d3d5da;border-radius:7px;overflow:hidden;cursor:pointer}
+  .mini-fill{height:100%;width:0;background:var(--green);border-radius:7px}
+  .mini-time{font-size:13px;color:#2a2d34;font-weight:700;font-variant-numeric:tabular-nums;min-width:34px;text-align:right}
+
+  /* browser surfaces themed from the palette */
+  ::selection{background:var(--gold);color:#181200}
+  *{scrollbar-width:thin;scrollbar-color:#333a47 transparent}
+  *::-webkit-scrollbar{width:10px;height:10px}
+  *::-webkit-scrollbar-thumb{background:#333a47;border-radius:8px;border:2px solid var(--bg)}
+  *::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+  <div class="tricolor"><i class="r"></i><i class="b"></i><i class="w"></i></div>
+  <div class="wrap" id="app"></div>
+
+<script>
+/* =====================================================================
+   PESMOMAT — Songless-style music guessing game
+   Audio: iTunes + Deezer 30s previews (played from 0s). Falls back to a
+   generated demo melody if neither can be reached (e.g. inside a sandbox).
+   Add/curate songs in the SONGS array below (title, artist).
+   ===================================================================== */
+
+const STAGES = [0.5, 1, 3, 5, 8, 10];         // snippet lengths (seconds, from 0)
+const POINTS = [100, 80, 60, 40, 25, 10];     // fewer seconds = more points
+const INCR   = [0.5, 0.5, 2, 2, 3, 2];        // segment widths on the timeline (sum = 10)
+const ROUNDS = 5;
+const MAX_SCORE = ROUNDS * 100;
+const LB_KEY = "pesmomat_board_v2";
+const STATS_KEY = "pesmomat_stats_v1";
+
+// ====== SONG LIST — Top 100 Grand Production (2002–2008) ======
+// Edit / add songs here (title + artist). Audio is fetched by search (iTunes + Deezer).
+const SONGS = [
+  { title:"Lopov", artist:"Indira Radić" },
+  { title:"Crno i zlatno", artist:"Seka Aleksić" },
+  { title:"Zmaj", artist:"Indira Radić" },
+  { title:"Moj živote dal si živ", artist:"Indira Radić" },
+  { title:"Nije ljubav fotografija", artist:"Saša Matić" },
+  { title:"Pola, pola", artist:"Dejan Matić" },
+  { title:"Bunda od nerca", artist:"Tina Ivanović" },
+  { title:"Polje jagoda", artist:"Dara Bubamara" },
+  { title:"Da sam muško", artist:"Seka Aleksić" },
+  { title:"Ne zovi me na greh", artist:"Saša Matić" },
+  { title:"Burma", artist:"Dejan Matić" },
+  { title:"Bio si mi drag", artist:"Indira Radić" },
+  { title:"Svi tvoji milioni", artist:"Seka Aleksić" },
+  { title:"Tako mlada", artist:"Tanja Savić" },
+  { title:"Ko te ljubi ovih dana", artist:"Saša Matić" },
+  { title:"Evropa", artist:"Stoja" },
+  { title:"Vero, nevero", artist:"Dara Bubamara" },
+  { title:"Ljubav kad prestane", artist:"Indira Radić" },
+  { title:"Za ljubav mobilna", artist:"Seka Aleksić" },
+  { title:"Ružmarin", artist:"Saša Matić" },
+  { title:"Dođi i uzmi me", artist:"Seka Aleksić" },
+  { title:"Devojka za sve", artist:"Tina Ivanović" },
+  { title:"Ti zaplakaćeš na mojoj strani kreveta", artist:"Sanja Đorđević" },
+  { title:"Ona, ona", artist:"Darko Filipović" },
+  { title:"Javite mi, javite", artist:"Dara Bubamara" },
+  { title:"Crno na belo", artist:"Viki Miljković" },
+  { title:"Sviđa mi se tvoja devojka", artist:"Seka Aleksić" },
+  { title:"Luda devojko", artist:"Mile Kitić" },
+  { title:"April", artist:"Indira Radić" },
+  { title:"Starija", artist:"Stoja" },
+  { title:"Kuda idu ljudi kao ja", artist:"Aca Lukas" },
+  { title:"Treba vremena", artist:"Ana Bekuta" },
+  { title:"Neodoljivo", artist:"Goca Božinovska" },
+  { title:"Sam, sam", artist:"Đani" },
+  { title:"Pravi se", artist:"Saša Matić" },
+  { title:"Aspirin", artist:"Seka Aleksić" },
+  { title:"Zidovi", artist:"Dara Bubamara" },
+  { title:"Potopiću ovaj splav", artist:"Stoja" },
+  { title:"Zašto me u obraz ljubiš", artist:"Tanja Savić" },
+  { title:"Život mi oduzmi", artist:"Slavica Ćukteraš" },
+  { title:"Motorola", artist:"Bojan Tomović" },
+  { title:"Zaljubljena", artist:"Tina Ivanović" },
+  { title:"Gaćice", artist:"Goga Sekulić" },
+  { title:"Poklonite mi nju za rođendan", artist:"Saša Matić" },
+  { title:"Samo ovu noć", artist:"Saša Matić" },
+  { title:"Poslednji let", artist:"Seka Aleksić" },
+  { title:"Imali smo, nismo znali", artist:"Indira Radić" },
+  { title:"Lepo se provedi", artist:"Indira Radić" },
+  { title:"Pali mali", artist:"Dara Bubamara" },
+  { title:"Uđi slobodno", artist:"Lepa Brena" },
+  { title:"Šanker", artist:"Mile Kitić" },
+  { title:"Bambus", artist:"Tina Ivanović" },
+  { title:"Napravit ću lom", artist:"Maja Marijana" },
+  { title:"Mariš li", artist:"Viki Miljković" },
+  { title:"Ciganče", artist:"Mitar Mirić" },
+  { title:"Šadrvani", artist:"Šaban Šaulić" },
+  { title:"Lila", artist:"Zoran Vanev" },
+  { title:"Žene lavice", artist:"Olja Karleuša" },
+  { title:"Mala žena", artist:"Goca Lazarević" },
+  { title:"Poruči pesmu sa imenom mojim", artist:"Sanja Đorđević" },
+  { title:"Ti za ljubav nisi rođena", artist:"Marinko Rokvić" },
+  { title:"Litar krvi", artist:"Aca Pejović" },
+  { title:"Zar da verujem u mir", artist:"Mina Kostić" },
+  { title:"Brojiš mi, brojiš", artist:"Marta Savić" },
+  { title:"Dragička", artist:"Mitar Mirić" },
+  { title:"Ni jedan drugi", artist:"Mira Škorić" },
+  { title:"Heroina", artist:"Indira Radić" },
+  { title:"Ako umrem sad", artist:"Indira Radić" },
+  { title:"Za moje dobro", artist:"Tanja Savić" },
+  { title:"Gde ljubav putuje", artist:"Tanja Savić" },
+  { title:"Vodka", artist:"Slavica Ćukteraš" },
+  { title:"Trebaš mi", artist:"Darko Filipović" },
+  { title:"Oprosti", artist:"Darko Filipović" },
+  { title:"Ja sam tvoj i kad spavam s njom", artist:"Nikola Rokvić" },
+  { title:"Povredi me", artist:"Nikola Rokvić" },
+  { title:"Stara ljubav", artist:"Bane Mojićević" },
+  { title:"Voli me", artist:"Bane Mojićević & Slavica Ćukteraš" },
+  { title:"Anđela", artist:"Stevan Anđelković" },
+  { title:"Bato bre", artist:"Indy" },
+  { title:"Ekspresno", artist:"Bojan Bjelić & Indy" },
+  { title:"Balkanac", artist:"Đani" },
+  { title:"Deset ispod nule", artist:"Rada Manojlović" },
+  { title:"O svemu mi pričaj ti", artist:"Milan Topalović Topalko" },
+  { title:"Stani dušo da te ispratim", artist:"Ilda Šaulić" },
+  { title:"Žena zmija", artist:"Maja Marijana" },
+  { title:"Mesecar", artist:"Goga Sekulić" },
+  { title:"Čujem da", artist:"Ana Kokić" },
+  { title:"Mahinalno", artist:"Viki Miljković" },
+  { title:"Južna pruga", artist:"Zoran Vanev" },
+  { title:"Šta će ti pevačica", artist:"Jana" },
+  { title:"Umri", artist:"Stoja" },
+  { title:"Otišao, vratio se", artist:"Saša Matić" },
+  { title:"Došli su mi drugovi", artist:"Saša Matić" },
+  { title:"Idealno tvoja", artist:"Seka Aleksić" },
+  { title:"Balkan", artist:"Seka Aleksić" },
+  { title:"Kraljica", artist:"Seka Aleksić" },
+  { title:"Samo za tvoje uši", artist:"Dara Bubamara" },
+  { title:"Jagnje moje", artist:"Aca Lukas" },
+  { title:"Sve mi dobro ide osim ljubavi", artist:"Lepa Brena" },
+  { title:"Telo uz telo", artist:"Šaban Šaulić" },
+].map((s,i)=>({ ...s, id:i, q:`${s.title} ${s.artist}` }));
+
+/* ---------------- state ---------------- */
+const state = {
+  screen:"welcome", name:"",
+  order:[], roundIndex:0, stage:0, results:[],
+  roundOver:false, roundWon:false, score:0,
+  selected:null, previewUrl:null, audioReady:false, playing:false, usedFallback:false,
+  board: loadBoard(), myEntry:null,
+  stats: loadStats(), gameLog:[], copied:false,
+};
+
+/* ---------------- audio ---------------- */
+let audioEl = null, audioCtx = null, nodes = [], stopTimer = null, playTimer = null;
+
+function stopAll(){
+  if(stopTimer){clearTimeout(stopTimer);stopTimer=null;}
+  if(playTimer){clearTimeout(playTimer);playTimer=null;}
+  nodes.forEach(n=>{try{n.stop();}catch(e){}}); nodes=[];
+  if(audioEl){try{audioEl.pause();}catch(e){}}
+  state.playing=false;
+}
+
+// Generic JSONP loader (no API key needed, avoids CORS entirely).
+function jsonp(makeUrl, timeout=7000){
+  return new Promise((resolve,reject)=>{
+    const cb="cb_"+Math.random().toString(36).slice(2);
+    const s=document.createElement("script");
+    const clean=()=>{ try{delete window[cb];}catch(e){window[cb]=undefined;} s.remove(); clearTimeout(to); };
+    window[cb]=(data)=>{ clean(); resolve(data); };
+    const to=setTimeout(()=>{ clean(); reject(new Error("timeout")); }, timeout);
+    s.onerror=()=>{ clean(); reject(new Error("blocked")); };
+    s.src=makeUrl(cb);
+    document.body.appendChild(s);
+  });
+}
+
+// Source 1: iTunes / Apple Search API — free, keyless, 30s previews from 0:00.
+async function itunesPreview(song){
+  try{
+    const d=await jsonp(cb=>`https://itunes.apple.com/search?term=${encodeURIComponent(song.q)}&media=music&entity=song&limit=1&callback=${cb}`);
+    const t=d&&d.results&&d.results[0];
+    if(t&&t.previewUrl) return t.previewUrl;
+  }catch(e){}
+  return null;
+}
+
+// Source 2: Deezer — fallback for broader ex-Yu / turbo-folk coverage.
+async function deezerPreview(song){
+  try{
+    const d=await jsonp(cb=>`https://api.deezer.com/search?q=${encodeURIComponent(song.q)}&limit=1&output=jsonp&callback=${cb}`);
+    const t=d&&d.data&&d.data[0];
+    if(t&&t.preview) return t.preview;
+  }catch(e){}
+  return null;
+}
+
+async function resolvePreview(song){
+  return (await itunesPreview(song)) || (await deezerPreview(song)) || null;
+}
+
+function buildMelody(seed){
+  let h=0; for(let i=0;i<seed.length;i++) h=(h*31+seed.charCodeAt(i))>>>0;
+  const rand=()=>{h=(h*1664525+1013904223)>>>0; return h/4294967296;};
+  const scale=[261.63,293.66,329.63,349.23,392,440,493.88,523.25];
+  const notes=[]; let t=0;
+  while(t<10.2){ const dur=0.32+rand()*0.22; notes.push({freq:scale[Math.floor(rand()*scale.length)],start:t,dur:Math.min(dur,0.5)}); t+=dur; }
+  return notes;
+}
+
+function playSynth(song,duration){
+  if(!audioCtx){const AC=window.AudioContext||window.webkitAudioContext; audioCtx=new AC();}
+  if(audioCtx.state==="suspended") audioCtx.resume();
+  const now=audioCtx.currentTime;
+  if(!song._melody) song._melody=buildMelody(song.title+song.artist);
+  const master=audioCtx.createGain(); master.gain.value=0.26; master.connect(audioCtx.destination);
+  song._melody.forEach(n=>{
+    if(n.start<duration){
+      const osc=audioCtx.createOscillator(); osc.type="triangle"; osc.frequency.value=n.freq;
+      const g=audioCtx.createGain();
+      const start=now+n.start, end=now+Math.min(n.start+n.dur,duration);
+      g.gain.setValueAtTime(0.0001,start);
+      g.gain.exponentialRampToValueAtTime(0.35,start+0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001,Math.max(end,start+0.03));
+      osc.connect(g); g.connect(master); osc.start(start); osc.stop(end+0.03);
+      nodes.push(osc);
+    }
+  });
+}
+
+function playPreview(url,duration){
+  if(!audioEl){audioEl=new Audio(); audioEl.preload="auto";}
+  if(audioEl.src!==url) audioEl.src=url;
+  audioEl.currentTime=0;                       // always start from the beginning
+  const p=audioEl.play(); if(p&&p.catch) p.catch(()=>{});
+  stopTimer=setTimeout(()=>{try{audioEl.pause();}catch(e){}}, duration*1000);
+}
+
+function playSnippet(){
+  if(!state.audioReady) return;
+  const dur=STAGES[state.stage];
+  const song=state.order[state.roundIndex];
+  stopAll();
+  state.playing=true;
+  if(state.previewUrl) playPreview(state.previewUrl,dur);
+  else playSynth(song,dur);
+  updatePlayBtn();
+  playTimer=setTimeout(()=>{state.playing=false; updatePlayBtn();}, dur*1000+80);
+}
+
+/* ---------------- helpers ---------------- */
+const norm=s=>s.toLowerCase().replace(/đ/g,"dj").replace(/ђ/g,"dj")
+  .normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9 ]/g,"").replace(/\s+/g," ").trim();
+const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+const pool=()=>SONGS;
+function loadBoard(){try{return JSON.parse(localStorage.getItem(LB_KEY))||[]}catch(e){return[]}}
+function saveBoard(l){try{localStorage.setItem(LB_KEY,JSON.stringify(l))}catch(e){}}
+function loadStats(){
+  try{ const s=JSON.parse(localStorage.getItem(STATS_KEY)); if(s&&s.dist) return s; }catch(e){}
+  return { dist:{"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"X":0}, played:0, wins:0 };
+}
+function saveStats(s){try{localStorage.setItem(STATS_KEY,JSON.stringify(s))}catch(e){}}
+function avgAttempts(){
+  const d=state.stats.dist; let sum=0,n=0;
+  for(let k=1;k<=STAGES.length;k++){ sum+=k*(d[k]||0); n+=(d[k]||0); }
+  return n? (sum/n).toFixed(1) : "—";
+}
+
+// Emoji square for each guess outcome (used only in shareable text, never as UI icons)
+const EMOJI={correct:"🟩",artist:"🟨",wrong:"🟥",skip:"⬛"};
+function roundLine(results){ return results.filter(Boolean).map(r=>EMOJI[r.type]||"").join(""); }
+async function copyText(text){
+  try{ await navigator.clipboard.writeText(text); return true; }
+  catch(e){
+    try{ const t=document.createElement("textarea"); t.value=text; t.style.position="fixed"; t.style.opacity="0"; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); return true; }
+    catch(_){ return false; }
+  }
+}
+function shareRound(btn){
+  const attempt = state.roundWon ? `${state.stage+1}/${STAGES.length}` : `X/${STAGES.length}`;
+  const head = state.roundWon ? `Pogodak iz ${attempt}` : `Nije pogođeno (${attempt})`;
+  const text = `Pesmomat 🎧\n${head}\n${roundLine(state.results)}`;
+  flashCopied(btn, text);
+}
+function shareGame(btn){
+  const body = state.gameLog.map(g=>g.line).join("\n");
+  const text = `Pesmomat 🎧\nSkor ${state.score}/${MAX_SCORE}\n${body}`;
+  flashCopied(btn, text);
+}
+async function flashCopied(btn, text){
+  const ok=await copyText(text); if(!btn) return;
+  const label=btn.querySelector(".lbl")||btn;
+  const prev=label.textContent; label.textContent = ok?"Kopirano!":"Ne mogu da kopiram";
+  setTimeout(()=>{ label.textContent=prev; }, 1600);
+}
+
+// Drawn icons (single-stroke, consistent with the search / music icons)
+const ICON = {
+  trophy:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v4a5 5 0 0 1-10 0z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/><path d="M12 13v3M9 20h6M10 20a2 2 0 0 1 4 0"/></svg>',
+  crown:'<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M4 17h16l1.4-9-5.4 4L12 5 8 12 2.6 8z"/></svg>',
+  share:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>',
+  play2:'<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
+  pause:'<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>'
+};
+const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const secLabel=v=> (v<1? v.toString().replace(".",",") : v) + " sek";
+
+/* ---------------- game flow ---------------- */
+function startGame(){
+  state.order=shuffle(SONGS).slice(0,ROUNDS);
+  state.roundIndex=0; state.score=0; state.myEntry=null; state.gameLog=[];
+  state.screen="play";
+  render();
+  startRound();
+}
+
+function startRound(){
+  stopAll();
+  state.screen="play";   // <-- ensure every new song starts on the guessing screen
+  state.stage=0; state.results=[]; state.roundOver=false; state.roundWon=false;
+  state.selected=null; state.previewUrl=null; state.audioReady=false; state.usedFallback=false;
+  render();
+  const song=state.order[state.roundIndex];
+  resolvePreview(song).then(url=>{
+    if(state.screen!=="play"||state.order[state.roundIndex]!==song) return;
+    state.previewUrl=url; state.audioReady=true; state.usedFallback=!url;
+    if(url&&!audioEl){audioEl=new Audio();audioEl.preload="auto";}
+    if(url&&audioEl){audioEl.src=url;}
+    updatePlayBtn(); updateAudioNote();
+  });
+}
+
+function guess(song){
+  if(state.roundOver) return;
+  const cur=state.order[state.roundIndex];
+  if(song.id===cur.id){
+    state.results[state.stage]={type:"correct",text:`${cur.title} — ${cur.artist}`};
+    endRound(true, POINTS[state.stage]);
+  }else{
+    const sameArtist = norm(song.artist)===norm(cur.artist);
+    state.results[state.stage]={type: sameArtist?"artist":"wrong", text:`${song.title} — ${song.artist}`};
+    state.selected=null;
+    advance();
+  }
+}
+function skip(){
+  if(state.roundOver) return;
+  state.results[state.stage]={type:"skip",text:"Preskočeno"};
+  state.selected=null;
+  advance();
+}
+function advance(){
+  stopAll();
+  // Only reveal the answer after the LAST snippet (stage index 4) has been used.
+  if(state.stage >= STAGES.length-1){ endRound(false,0); return; }
+  state.stage++;
+  state.selected=null;
+  renderPlay();   // full re-render: refreshes rows, timeline, skip label, clears search
+}
+function endRound(won,pts){
+  stopAll();
+  state.roundOver=true; state.roundWon=won;
+  if(won) state.score+=pts;
+  // stats: distribution of which snippet solved it (or X for a miss)
+  const key = won ? String(state.stage+1) : "X";
+  state.stats.dist[key]=(state.stats.dist[key]||0)+1;
+  state.stats.played++; if(won) state.stats.wins++;
+  saveStats(state.stats);
+  state.lastKey = key;                                  // highlight this bar in the chart
+  state.gameLog.push({ won, line:roundLine(state.results) });
+  state.screen="result"; render();
+}
+function nextRound(){
+  stopResultAudio();
+  stopAll();
+  if(state.roundIndex>=ROUNDS-1){ finishGame(); return; }
+  state.roundIndex++; startRound();
+}
+function finishGame(){
+  const entry={name:(state.name.trim()||"Igrač").slice(0,20), score:state.score, date:Date.now()};
+  const list=[...state.board, entry].sort((a,b)=>b.score-a.score||a.date-b.date).slice(0,50);
+  state.board=list; state.myEntry=entry; saveBoard(list);
+  state.screen="over"; render();
+}
+
+/* ---------------- rendering ---------------- */
+const app=()=>document.getElementById("app");
+
+function render(){
+  const s=state.screen;
+  if(s==="welcome") return renderWelcome();
+  if(s==="play")    return renderPlay();
+  if(s==="result")  return renderResult();
+  if(s==="over")    return renderOver();
+  if(s==="board")   return renderBoard();
+}
+
+function renderWelcome(){
+  app().innerHTML=`
+    <div class="wordmark">Pesmomat</div>
+    <div class="tagline">Pogodi pesmu iz što kraćeg odsečka.</div>
+    <div class="card fade" style="max-width:520px;margin:0 auto;width:100%">
+      <div class="rules">
+        <div style="font-weight:800;font-size:16px">Kako se igra</div>
+        <ol>
+          <li>Pusti odsečak — prvo čuješ samo <b>pola sekunde</b>.</li>
+          <li>Ne znaš? <b>Preskoči</b> i dobijaš duži odsečak: 1 → 3 → 5 → 8 → 10 s.</li>
+          <li>Izaberi naslov iz liste — pogodak se odmah broji.</li>
+          <li>Igra ima <b>${ROUNDS} pesme</b>; rezultat ide na rang-listu.</li>
+        </ol>
+        <div class="legend">
+          <div class="lg"><span class="sw correct"></span> Pogodak — tačan izvođač i pesma</div>
+          <div class="lg"><span class="sw artist"></span> Tačan izvođač, pogrešna pesma</div>
+          <div class="lg"><span class="sw wrong"></span> Pogrešan izvođač i pesma</div>
+          <div class="lg"><span class="sw skip"></span> Preskočeno</div>
+        </div>
+      </div>
+      <div style="margin-top:16px">
+        <label class="muted" style="font-size:13px;font-weight:600">Tvoje ime</label>
+        <input id="name" class="name-input" style="margin-top:6px" maxlength="20" placeholder="npr. Miloš" value="${esc(state.name)}"/>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:16px">
+        <button class="btn" style="flex:1" id="playBtn">Igraj</button>
+        <button class="btn ghost" id="boardBtn"><span style="display:inline-flex;align-items:center;gap:8px">${ICON.trophy}<span>Rang-lista</span></span></button>
+      </div>
+    </div>`;
+  const nameEl=document.getElementById("name");
+  nameEl.addEventListener("input",e=>state.name=e.target.value);
+  document.getElementById("playBtn").onclick=()=>startGame();
+  document.getElementById("boardBtn").onclick=()=>{state.screen="board";render();};
+}
+
+function renderPlay(){
+  app().innerHTML=`
+    <div class="wordmark">Pesmomat</div>
+    <div class="tagline">Runda ${state.roundIndex+1} / ${ROUNDS} &nbsp;·&nbsp; Poeni: <b style="color:var(--gold)">${state.score}</b></div>
+
+    <div class="rows" id="rows"></div>
+
+    <div class="timeline">
+      <div class="tl-label" id="tlLabel"><span id="tlSec"></span><span class="tri"></span></div>
+      <div class="segs" id="segs">
+        ${INCR.map((w,i)=>`<div class="seg" style="flex:${w}"></div>`).join("")}
+      </div>
+      <div class="tl-scale"><span>0s</span><span>10s</span></div>
+    </div>
+
+    <div class="play-area">
+      <button class="play loading" id="play"><span class="spinner"></span></button>
+      <div class="audio-note" id="audioNote"></div>
+    </div>
+
+    <div class="searchbar">
+      <div class="suggests" id="suggests" style="display:none"></div>
+      <div class="search-field">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="search" placeholder="Pretraži pesmu…" autocomplete="off"/>
+      </div>
+      <button class="skip-btn" id="skip">${state.stage<STAGES.length-1?"Preskoči":"Predaj"}</button>
+    </div>`;
+
+  document.getElementById("play").onclick=playSnippet;
+  document.getElementById("skip").onclick=skip;
+
+  const search=document.getElementById("search");
+  search.addEventListener("input",updateSuggestions);
+  search.addEventListener("keydown",e=>{
+    if(e.key==="Enter"){ const list=currentSuggestions(); if(list.length) guess(list[0]); }
+  });
+
+  updateRows(); updateTimeline(); updatePlayBtn(); updateAudioNote();
+}
+
+function updateRows(){
+  const el=document.getElementById("rows"); if(!el) return;
+  let html="";
+  for(let i=0;i<STAGES.length;i++){
+    const r=state.results[i];
+    if(r){
+      html+=`<div class="grow used ${r.type}">${esc(r.text)}</div>`;
+    }else if(i===state.stage && !state.roundOver){
+      html+=`<div class="grow active"></div>`;
+    }else{
+      html+=`<div class="grow empty"></div>`;
+    }
+  }
+  el.innerHTML=html;
+}
+
+function updateTimeline(){
+  const segs=document.getElementById("segs"); if(!segs) return;
+  [...segs.children].forEach((c,i)=> c.className = "seg"+(i<=state.stage?" on":""));
+  const frac=STAGES[state.stage]/10;
+  const label=document.getElementById("tlLabel");
+  label.style.left=(frac*100)+"%";
+  document.getElementById("tlSec").textContent=secLabel(STAGES[state.stage]);
+}
+
+function updatePlayBtn(){
+  const b=document.getElementById("play"); if(!b) return;
+  if(!state.audioReady){ b.className="play loading"; b.innerHTML='<span class="spinner"></span>'; return; }
+  b.className="play"+(state.playing?" playing":"");
+  b.innerHTML='<svg width="34" height="34" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>';
+}
+
+function updateAudioNote(){
+  const n=document.getElementById("audioNote"); if(!n) return;
+  if(!state.audioReady) n.textContent="Učitavam zvuk…";
+  else if(state.usedFallback) n.textContent="Demo melodija — otvori fajl direktno u pregledaču ili ga hostuj za prave pesme.";
+  else n.textContent="";
+}
+
+function currentSuggestions(){
+  const search=document.getElementById("search");
+  const q=search?search.value.trim():"";
+  if(!q) return [];
+  const nq=norm(q);
+  return SONGS.filter(s=>norm(s.title).includes(nq)||norm(s.artist).includes(nq)||norm(s.title+" "+s.artist).includes(nq)).slice(0,6);
+}
+function updateSuggestions(){
+  const box=document.getElementById("suggests"); if(!box) return;
+  const list=currentSuggestions();
+  if(list.length===0){ box.style.display="none"; box.innerHTML=""; return; }
+  box.style.display="block";
+  box.innerHTML=list.map(s=>`<div class="sug" data-id="${s.id}">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      <span><b>${esc(s.title)}</b> — ${esc(s.artist)}</span></div>`).join("");
+  box.querySelectorAll(".sug").forEach(el=>{
+    el.onclick=()=>{ const song=SONGS[+el.dataset.id]; guess(song); };
+  });
+}
+function clearSearch(){
+  const s=document.getElementById("search"); if(s) s.value="";
+  const box=document.getElementById("suggests"); if(box){box.style.display="none";box.innerHTML="";}
+}
+
+function renderResult(){
+  const cur=state.order[state.roundIndex];
+  const won=state.roundWon;
+  const attempt = won ? (state.stage+1) : "X";
+  const d=state.stats.dist;
+  const max=Math.max(1, ...["1","2","3","4","5","6","X"].map(k=>d[k]||0));
+  const bars=["1","2","3","4","5","6","X"].map(k=>{
+    const c=d[k]||0;
+    const w = c ? Math.max(14, Math.round((c/max)*100)) : 8;
+    const hit = k===state.lastKey;
+    return `<div class="drow ${hit?"hit":""} ${k==="X"?"miss":""}">
+      <div class="dl">${k}</div>
+      <div class="track"><div class="bar" style="width:${w}%">${c||""}</div></div>
+    </div>`;
+  }).join("");
+  const winRate = state.stats.played ? Math.round(100*state.stats.wins/state.stats.played) : 0;
+  const lastLabel = state.roundIndex>=ROUNDS-1 ? "Rezultat" : "Sledeća";
+
+  app().innerHTML=`
+    <div class="wordmark">Pesmomat</div>
+    <div class="tagline">Runda ${state.roundIndex+1} / ${ROUNDS}</div>
+    <div class="result-card">
+      <div class="result-head ${won?"win":"lose"}">${won?"Pobeda!":"Sledeći put!"}</div>
+      <div class="result-body">
+        <div class="was-label">Pesma je bila</div>
+        <div class="was-song">${esc(cur.title)}</div>
+        <div class="was-artist">${esc(cur.artist)}</div>
+        <div class="center" style="margin-top:10px;font-size:13px">
+          ${won?`<b style="color:#7ee08f">+${POINTS[state.stage]}</b> poena · `:""}<span class="muted">ukupno ${state.score}/${MAX_SCORE}</span>
+        </div>
+
+        <div class="statbox">
+          <div class="cell"><div class="k">Pogodak iz</div><div class="v">${attempt}</div></div>
+          <div class="cell"><div class="k">Tvoj prosek</div><div class="v">${avgAttempts()}</div></div>
+        </div>
+
+        <div class="dist">
+          <div class="dist-title">Raspodela pogodaka <span>${state.stats.played} odigrano · ${winRate}% tačno</span></div>
+          ${bars}
+        </div>
+
+        ${state.previewUrl ? `
+        <div class="mini" id="mini">
+          <button class="mini-btn" id="mpBtn" aria-label="Pusti pesmu">${ICON.play2}</button>
+          <div class="mini-bar" id="mpBar"><div class="mini-fill" id="mpFill"></div></div>
+          <span class="mini-time" id="mpTime">0:00</span>
+        </div>` : `<div class="muted center" style="font-size:12px;margin-top:14px">Ceo odsečak se čuje na hostovanom sajtu.</div>`}
+
+        <div style="display:flex;gap:10px;margin-top:18px">
+          <button class="btn ghost" id="share" style="flex:1"><span style="display:inline-flex;align-items:center;gap:8px;justify-content:center">${ICON.share}<span class="lbl">Podeli</span></span></button>
+          <button class="btn" id="next" style="flex:1">${lastLabel} →</button>
+        </div>
+      </div>
+    </div>`;
+  document.getElementById("next").onclick=nextRound;
+  document.getElementById("share").onclick=(e)=>shareRound(e.currentTarget);
+  wireMiniPlayer();
+}
+
+let resultAudio=null;
+function fmtTime(s){ s=Math.max(0,Math.floor(s||0)); return `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`; }
+function wireMiniPlayer(){
+  const btn=document.getElementById("mpBtn"); if(!btn) return;
+  const fill=document.getElementById("mpFill"), timeEl=document.getElementById("mpTime"), bar=document.getElementById("mpBar");
+  stopAll();                              // make sure snippet audio isn't playing
+  if(!resultAudio) resultAudio=new Audio();
+  try{ resultAudio.pause(); }catch(e){}
+  resultAudio.src=state.previewUrl; resultAudio.currentTime=0;
+  const setIcon=p=>{ btn.innerHTML = p?ICON.pause:ICON.play2; };
+  setIcon(false);
+  btn.onclick=()=>{ if(resultAudio.paused){ resultAudio.play().catch(()=>{}); } else { resultAudio.pause(); } };
+  resultAudio.onplay=()=>setIcon(true);
+  resultAudio.onpause=()=>setIcon(false);
+  resultAudio.onended=()=>{ setIcon(false); if(fill) fill.style.width="0%"; if(timeEl) timeEl.textContent="0:00"; };
+  resultAudio.ontimeupdate=()=>{ const d=resultAudio.duration||30; if(fill) fill.style.width=(resultAudio.currentTime/d*100)+"%"; if(timeEl) timeEl.textContent=fmtTime(resultAudio.currentTime); };
+  if(bar) bar.onclick=(e)=>{ const r=bar.getBoundingClientRect(); const d=resultAudio.duration||30; resultAudio.currentTime=Math.min(d, Math.max(0,(e.clientX-r.left)/r.width*d)); };
+}
+function stopResultAudio(){ if(resultAudio){ try{resultAudio.pause();}catch(e){} } }
+
+function boardHTML(list,limit){
+  const rows=list.slice(0,limit);
+  const medals=["#e0a339","#c9c9d1","#c58b52"];
+  if(rows.length===0) return `<div class="board center muted" style="padding:20px">Još nema rezultata. Budi prvi!</div>`;
+  return `<div class="board">${rows.map((e,i)=>{
+    const me=state.myEntry&&e.name===state.myEntry.name&&e.score===state.myEntry.score&&e.date===state.myEntry.date;
+    return `<div class="brow ${me?"me":""}">
+      <div class="rank" style="color:${i<3?medals[i]:"var(--muted)"}">${i<3?ICON.crown:i+1}</div>
+      <div class="who">${esc(e.name)}${me?" (ti)":""}</div>
+      <div class="pts">${e.score}</div></div>`;
+  }).join("")}</div>`;
+}
+
+function renderOver(){
+  const recap = state.gameLog.map(g=>g.line).join("<br>");
+  app().innerHTML=`
+    <div class="wordmark">Pesmomat</div>
+    <div class="card fade" style="max-width:520px;margin:0 auto;width:100%">
+      <div class="center">
+        <div class="result-icon" style="background:#171a20;border:2px solid var(--gold);color:var(--gold)">${ICON.trophy}</div>
+        <div style="font-size:25px;font-weight:800">Kraj igre</div>
+        <div class="big-score">${state.score}</div>
+        <div class="muted" style="font-size:13px">od mogućih ${MAX_SCORE} poena</div>
+        <div style="font-size:20px;line-height:1.6;margin-top:12px;letter-spacing:2px">${recap}</div>
+      </div>
+      ${boardHTML(state.board,8)}
+      <div style="display:flex;gap:10px;margin-top:16px">
+        <button class="btn" style="flex:1" id="again">↻ Igraj ponovo</button>
+        <button class="btn ghost" id="share"><span style="display:inline-flex;align-items:center;gap:8px">${ICON.share}<span class="lbl">Podeli</span></span></button>
+        <button class="btn ghost" id="home">Početna</button>
+      </div>
+    </div>`;
+  document.getElementById("again").onclick=()=>startGame();
+  document.getElementById("share").onclick=(e)=>shareGame(e.currentTarget);
+  document.getElementById("home").onclick=()=>{state.screen="welcome";render();};
+}
+
+function renderBoard(){
+  app().innerHTML=`
+    <div class="wordmark">Pesmomat</div>
+    <div class="tagline">Rang-lista</div>
+    <div class="card fade" style="max-width:520px;margin:0 auto;width:100%">
+      ${boardHTML(state.board,20)}
+      <button class="btn" style="width:100%;margin-top:16px" id="back">Nazad</button>
+    </div>`;
+  document.getElementById("back").onclick=()=>{state.screen="welcome";render();};
+}
+
+render();
+</script>
+</body>
+</html>
